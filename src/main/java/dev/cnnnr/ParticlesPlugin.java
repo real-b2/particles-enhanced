@@ -75,6 +75,7 @@ import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.Filepath;
 
 @Slf4j
 @PluginDescriptor(
@@ -4847,25 +4848,20 @@ public class ParticlesPlugin extends Plugin implements ModelViewerFrame.Callback
 
 	/**
 	 * Developer one-click: mirror the authoring config into the bundled pack by
-	 * writing presets.json + folders.json into a chosen folder (remembers the
-	 * last one). User-initiated file write via JFileChooser.
+	 * writing presets.json + folders.json into a chosen folder. User-initiated
+	 * file write via the Filepath chooser.
 	 */
 	private void exportBundle()
 	{
-		javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
-		chooser.setFileSelectionMode(javax.swing.JFileChooser.DIRECTORIES_ONLY);
+		Filepath.Chooser chooser = new Filepath.Chooser();
+		chooser.setAcceptsDirectories();
 		chooser.setDialogTitle("Export to resources folder (writes presets.json + folders.json)");
-		String last = configManager.getConfiguration(ParticlesConfig.GROUP, "exportDir");
-		if (last != null && !last.isEmpty())
-		{
-			chooser.setCurrentDirectory(new java.io.File(last));
-		}
-		if (chooser.showDialog(panel, "Export") != javax.swing.JFileChooser.APPROVE_OPTION)
+		java.util.List<Filepath> chosen = chooser.showDialog(client);
+		if (chosen.isEmpty())
 		{
 			return;
 		}
-		java.io.File dir = chooser.getSelectedFile();
-		configManager.setConfiguration(ParticlesConfig.GROUP, "exportDir", dir.getAbsolutePath());
+		Filepath dir = chosen.get(0);
 		try
 		{
 			String summary = store.exportBundle(dir);

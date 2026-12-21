@@ -2,12 +2,10 @@ package dev.cnnnr;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -18,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Nullable;
 import lombok.Setter;
+import net.runelite.client.util.Filepath;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ConfigManager;
 
@@ -913,7 +912,7 @@ class EmitterStore
 	 * write (and reports why) if the folder invariant is violated, so a broken
 	 * pair can never land. Returns a human summary for a dialog.
 	 */
-	synchronized String exportBundle(File dir) throws IOException
+	synchronized String exportBundle(Filepath dir) throws IOException
 	{
 		List<String> problems = new ArrayList<>();
 		Map<String, Integer> counts = new HashMap<>();
@@ -947,12 +946,10 @@ class EmitterStore
 			return "Nothing written - fix these first:\n - " + String.join("\n - ", problems);
 		}
 
-		Files.write(new File(dir, "presets.json").toPath(),
-			gson.toJson(profiles, MAP_TYPE).getBytes(StandardCharsets.UTF_8));
-		Files.write(new File(dir, "folders.json").toPath(),
-			gson.toJson(folders, FOLDERS_TYPE).getBytes(StandardCharsets.UTF_8));
+		dir.join("presets.json").write(gson.toJson(profiles, MAP_TYPE));
+		dir.join("folders.json").write(gson.toJson(folders, FOLDERS_TYPE));
 		return "Wrote " + profiles.size() + " profiles and " + folders.size() + " folders to\n"
-			+ dir.getAbsolutePath();
+			+ dir;
 	}
 
 	// --- Folders -------------------------------------------------------------
