@@ -80,6 +80,7 @@ import net.runelite.client.util.Filepath;
 @Slf4j
 @PluginDescriptor(
 	name = "Particles Enhanced",
+	internalName = "particles-enhanced",
 	description = "Cosmetic particles with per-item custom colours. Enhanced fork of Particles by Proven (cnnnr).",
 	tags = {"particles", "cosmetic", "effects", "colour"}
 )
