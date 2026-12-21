@@ -73,12 +73,13 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 @Slf4j
 @PluginDescriptor(
 	name = "Particles Enhanced",
-	description = "Cosmetic particles with a global colour shift. Enhanced fork of Particles by Proven (cnnnr).",
+	description = "Cosmetic particles with per-item custom colours. Enhanced fork of Particles by Proven (cnnnr).",
 	tags = {"particles", "cosmetic", "effects", "colour"}
 )
 public class ParticlesPlugin extends Plugin implements ModelViewerFrame.Callbacks
@@ -190,6 +191,9 @@ public class ParticlesPlugin extends Plugin implements ModelViewerFrame.Callback
 
 	@Inject
 	private ParticlesOverlay overlay;
+
+	@Inject
+	private ColorPickerManager colorPickerManager;
 
 	/**
 	 * Preview the shipped experience from a developer client: treats
@@ -546,7 +550,6 @@ public class ParticlesPlugin extends Plugin implements ModelViewerFrame.Callback
 		configManager.unsetConfiguration(ParticlesConfig.GROUP, "justMe");
 
 		renderer = new ParticleRenderer(client);
-		renderer.setHueShiftDegrees(config.hueShift());
 		store = new EmitterStore(configManager, gson, developerMode);
 		store.load();
 		store.setChangeListener(this::refreshPanel);
@@ -556,6 +559,21 @@ public class ParticlesPlugin extends Plugin implements ModelViewerFrame.Callback
 		panel = new ParticlesPanel(developerMode, this::openViewer, this::exportBundle,
 			store::setEnabled, store::setWip,
 			store::setEnabledMany, store::pasteStyle, store::delete, this::renameProfile, this::editProfile,
+			new ParticlesPanel.ColorActions()
+			{
+				@Override
+				public void set(java.util.Collection<String> profileKeys, int argb)
+				{
+					store.setColorOverrides(profileKeys, argb);
+				}
+
+				@Override
+				public void clear(java.util.Collection<String> profileKeys)
+				{
+					store.clearColorOverrides(profileKeys);
+				}
+			},
+			colorPickerManager,
 			new ParticlesPanel.FolderActions(store::setFolderEnabled, store::setFolderWip, this::renameFolder,
 				store::dissolveFolder, store::removeFromFolder, store::createFolder, store::addToFolder));
 		navButton = NavigationButton.builder()
@@ -619,19 +637,7 @@ public class ParticlesPlugin extends Plugin implements ModelViewerFrame.Callback
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (!ParticlesConfig.GROUP.equals(event.getGroup()))
-		{
-			return;
-		}
-		if ("hueShift".equals(event.getKey()) && renderer != null)
-		{
-			// Styles are baked from the shift, so pushing the new value and
-			// dropping the cached revision forces a rebuild (and emitter
-			// re-resolve) on the next client tick
-			renderer.setHueShiftDegrees(config.hueShift());
-			stylesRevision = -1;
-		}
-		if (navButton == null)
+		if (!ParticlesConfig.GROUP.equals(event.getGroup()) || navButton == null)
 		{
 			return;
 		}
@@ -4881,7 +4887,7 @@ public class ParticlesPlugin extends Plugin implements ModelViewerFrame.Callback
 		{
 			if (panel != null)
 			{
-				panel.rebuild(snap.profiles, snap.folders, presentSignatures);
+				panel.rebuild(snap.profiles, snap.folders, presentSignatures, snap.colorOverrides);
 			}
 		});
 	}

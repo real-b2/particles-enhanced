@@ -5,6 +5,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -12,10 +13,12 @@ import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.RenderingHints;
+import java.awt.event.InputEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -46,6 +49,8 @@ import javax.swing.event.DocumentListener;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.IconTextField;
+import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
+import net.runelite.client.ui.components.colorpicker.RuneliteColorPicker;
 import net.runelite.client.ui.components.materialtabs.MaterialTab;
 import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
 import net.runelite.client.util.ImageUtil;
@@ -216,6 +221,18 @@ class ParticlesPanel extends PluginPanel
 	}
 
 	/**
+	 * User colour overrides for the sidebar swatches: set applies one
+	 * colour to a row's profiles (a loose profile, or every member of a
+	 * folder); clear resets them to the preset colours.
+	 */
+	interface ColorActions
+	{
+		void set(Collection<String> profileKeys, int argb);
+
+		void clear(Collection<String> profileKeys);
+	}
+
+	/**
 	 * Dev-only ship/WIP mark icons: a red check for shipped, an empty box for
 	 * work-in-progress. Drawn so the check is red regardless of the theme.
 	 */
@@ -240,6 +257,8 @@ class ParticlesPanel extends PluginPanel
 	private final Consumer<String> onDeleteProfile;
 	private final Consumer<String> onRenameProfile;
 	private final Consumer<String> onEditProfile;
+	private final ColorActions colorActions;
+	private final ColorPickerManager colorPickerManager;
 	private final FolderActions folderActions;
 	private final JPanel profileList = new JPanel();
 	private final IconTextField searchBar = new IconTextField();
@@ -248,6 +267,12 @@ class ParticlesPanel extends PluginPanel
 	private Map<String, EmitterProfile> profiles = Map.of();
 	private Map<String, ProfileFolder> folders = Map.of();
 	private Set<String> presentSignatures = Set.of();
+	/**
+	 * Profile keys with a user colour override (the sidebar swatches read
+	 * their current colour off the already-coloured profiles and use this
+	 * only to tell "custom" from "preset" in the tooltip).
+	 */
+	private Map<String, Integer> colorOverrides = Map.of();
 	/**
 	 * Folder ids the developer has expanded; kept across re-renders so editing
 	 * a child doesn't collapse the folder.
@@ -333,7 +358,8 @@ class ParticlesPanel extends PluginPanel
 		BiConsumer<String, Boolean> onToggleProfile,
 		BiConsumer<String, Boolean> onToggleWip, BulkToggle onToggleMany,
 		BiConsumer<String, EmitterProfile> onPasteStyle, Consumer<String> onDeleteProfile,
-		Consumer<String> onRenameProfile, Consumer<String> onEditProfile, FolderActions folderActions)
+		Consumer<String> onRenameProfile, Consumer<String> onEditProfile, ColorActions colorActions,
+		ColorPickerManager colorPickerManager, FolderActions folderActions)
 	{
 		this.developerMode = developerMode;
 		this.onToggleProfile = onToggleProfile;
@@ -343,6 +369,8 @@ class ParticlesPanel extends PluginPanel
 		this.onDeleteProfile = onDeleteProfile;
 		this.onRenameProfile = onRenameProfile;
 		this.onEditProfile = onEditProfile;
+		this.colorActions = colorActions;
+		this.colorPickerManager = colorPickerManager;
 		this.folderActions = folderActions;
 
 		setLayout(new BorderLayout(0, 8));
@@ -514,12 +542,57 @@ class ParticlesPanel extends PluginPanel
 	 * @param presentSignatures signatures of pieces on the currently worn model
 	 */
 	void rebuild(Map<String, EmitterProfile> profiles, Map<String, ProfileFolder> folders,
-		Set<String> presentSignatures)
+		Set<String> presentSignatures, Map<String, Integer> colorOverrides)
 	{
 		this.profiles = profiles;
 		this.folders = folders;
 		this.presentSignatures = presentSignatures;
+		this.colorOverrides = colorOverrides;
 		render();
+	}
+
+	/**
+	 * The colour swatch on a shipped row: shows the row's current particle
+	 * colour (preset or custom). Left-click opens a colour picker that
+	 * recolours just this row's effects; right-click resets to the preset
+	 * colour. Opacity and colour-over-life fades are preserved either way.
+	 */
+	private JButton colorSwatch(Collection<String> profileKeys, EmitterProfile sample, String label)
+	{
+		JButton swatch = new JButton();
+		swatch.setPreferredSize(new Dimension(18, 18));
+		swatch.setMargin(new Insets(0, 0, 0, 0));
+		swatch.setBackground(new Color(sample.getColor(), true));
+		boolean custom = profileKeys.stream().anyMatch(colorOverrides::containsKey);
+		swatch.setToolTipText((custom ? "Custom colour for " : "Preset colour for ") + label
+			+ ". Click to change, right-click to reset to the preset colour.");
+		swatch.addActionListener(e ->
+		{
+			// RuneLite's own colour picker, the same dialog other plugins
+			// use for colour settings. The choice commits on close.
+			RuneliteColorPicker picker = colorPickerManager.create(swatch,
+				new Color(sample.getColor(), true), label, true);
+			picker.setOnClose(chosen ->
+			{
+				if (chosen != null)
+				{
+					colorActions.set(profileKeys, chosen.getRGB());
+				}
+			});
+			picker.setVisible(true);
+		});
+		swatch.addMouseListener(new MouseAdapter()
+		{
+			@Override
+			public void mouseClicked(MouseEvent e)
+			{
+				if ((e.getModifiersEx() & InputEvent.BUTTON3_DOWN_MASK) != 0)
+				{
+					colorActions.clear(profileKeys);
+				}
+			}
+		});
+		return swatch;
 	}
 
 	/**
@@ -726,6 +799,10 @@ class ParticlesPanel extends PluginPanel
 		{
 			row.setBorder(BorderFactory.createEmptyBorder(0, 16, 0, 0));
 		}
+		if (!developerMode)
+		{
+			row.add(colorSwatch(List.of(profileKey), profile, profile.getName()), BorderLayout.EAST);
+		}
 		return row;
 	}
 
@@ -746,6 +823,16 @@ class ParticlesPanel extends PluginPanel
 			JPanel row = new JPanel(new BorderLayout());
 			row.setAlignmentX(Component.LEFT_ALIGNMENT);
 			row.add(toggle, BorderLayout.CENTER);
+			List<Map.Entry<String, EmitterProfile>> children = childrenOf(folderId);
+			if (!children.isEmpty())
+			{
+				List<String> keys = new ArrayList<>();
+				for (Map.Entry<String, EmitterProfile> child : children)
+				{
+					keys.add(child.getKey());
+				}
+				row.add(colorSwatch(keys, children.get(0).getValue(), folder.getName()), BorderLayout.EAST);
+			}
 			return row;
 		}
 
